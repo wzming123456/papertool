@@ -199,7 +199,7 @@ async function bootstrap() {
     if (!current.user) return;
     state.config = current;
     $('desk-version').textContent = current.version;
-    $('risk-limits').textContent = `单笔 ≤ ${current.max_qty} 股 · 名义金额 ≤ $${current.max_notional}`;
+    $('risk-limits').textContent = `单笔 ≤ ${current.max_qty} 股 · 名义金额 ≤ $${current.max_notional} · 买入至少 $${current.min_buy_notional}`;
     $('btc-strip').hidden = $('strategy-panel').hidden = !current.strategies;
     document.querySelectorAll('[data-symbols]').forEach(select => {
       const choices = select.hasAttribute('data-all') ? [['', '全部']] : [];
