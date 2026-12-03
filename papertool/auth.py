@@ -25,6 +25,7 @@ class Auth:
         self.fernet = Fernet(base64.urlsafe_b64encode(material))
         self.attempts = defaultdict(deque)
         self.lock = threading.Lock()
+        self.password_slot = threading.BoundedSemaphore(1)
         self.dummy_hash = generate_password_hash(secrets.token_hex(16))
 
     def throttle(self, action):
@@ -53,7 +54,12 @@ class Auth:
         username = str(payload.get("username", ""))[:128]
         password = str(payload.get("password", ""))[:256]
         user = self.store.user(username)
-        valid = check_password_hash(user["password_hash"] if user else self.dummy_hash, password)
+        if not self.password_slot.acquire(blocking=False):
+            return jsonify(error="正在验证另一条登录请求，请稍后再试。"), 429
+        try:
+            valid = check_password_hash(user["password_hash"] if user else self.dummy_hash, password)
+        finally:
+            self.password_slot.release()
         if not user or not valid:
             return jsonify(error="用户名或密码错误。"), 401
         session.clear()

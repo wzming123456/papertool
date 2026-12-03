@@ -34,7 +34,7 @@ def main():
             print("用户已创建。网页首次验证密码后会显示认证器绑定二维码。")
         else:
             print(f"Alpaca Paper Desk {settings.version} · http://127.0.0.1:{settings.port}", flush=True)
-            serve(app, host="127.0.0.1", port=settings.port, threads=8)
+            serve(app, host="127.0.0.1", port=settings.port, threads=4)
     except (Validation, Conflict, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
 
