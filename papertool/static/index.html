@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alpaca Paper 交易台</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <main id="login-view" class="login-view">
+    <div class="login-card">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">P</span><div>Alpaca Paper<span>纸面交易台</span></div></div>
+      <h1 id="login-heading">登录交易台</h1>
+      <form id="password-form" hidden>
+        <label>用户名<input name="username" autocomplete="username" required></label>
+        <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit">继续验证</button>
+      </form>
+      <form id="totp-form" hidden>
+        <div id="enroll" hidden><p>在认证器中扫描二维码并输入当前动态码。</p><img id="enroll-qr" alt="绑定认证器二维码" width="196" height="196"></div>
+        <label>动态码<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label>
+        <button class="primary" type="submit">验证并登录</button>
+        <button class="quiet" type="button" id="back-login">返回登录</button>
+      </form>
+      <p id="login-error" class="error" role="alert"></p>
+    </div>
+  </main>
+
+  <div id="desk" class="workspace" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">P</span><div>Alpaca Paper<span>纸面交易台</span></div></div>
+      <nav id="navigation" aria-label="交易台页面">
+        <button data-page="overview">总览</button>
+        <button data-page="positions">持仓</button>
+        <button data-page="market">行情</button>
+        <button data-page="ticket">下单</button>
+        <button data-page="open">当前委托</button>
+        <button data-page="history">历史订单</button>
+        <button data-page="fills">成交与流水</button>
+        <button data-page="audit">操作记录</button>
+      </nav>
+      <div class="sidebar-end"><span id="desk-version"></span><button class="quiet" id="logout">退出登录</button></div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div><h1 id="page-title">总览</h1><p id="page-subtitle"></p></div>
+        <div class="top-meta"><span class="mode">PAPER 模拟盘</span><span id="health-status" class="connection">连接待检查</span><span id="key-tail"></span></div>
+      </header>
+      <p id="view-error" class="error" role="alert" hidden></p>
+
+      <div id="btc-strip" class="ticker" hidden>
+        <b>BTC/USD</b><span id="btc-state" class="pill"></span><span id="btc-quote">等待报价</span><span id="btc-timestamp" class="ticker-time"></span>
+      </div>
+
+      <section data-view="overview" hidden>
+        <div class="metrics" id="account-summary"></div>
+        <div class="grid-two overview-grid">
+          <article class="panel"><div class="panel-heading"><div><h2>权益曲线</h2><p id="snapshot-meta">等待账户快照</p></div></div><div id="equity-chart" class="chart"></div></article>
+          <article class="panel"><div class="panel-heading"><h2>持仓摘要</h2><button class="quiet" data-page="positions">查看持仓</button></div><div id="positions-summary"></div></article>
+        </div>
+        <article class="panel" id="strategy-panel" hidden><div class="panel-heading"><div><h2>策略信号</h2><p>人工审批记录。网页订单限定于 AAPL、MSFT、SPY。</p></div><span id="strategy-state" class="pill"></span></div><p id="strategy-meta"></p><div id="strategy-list"></div></article>
+      </section>
+
+      <section data-view="positions" hidden>
+        <article class="panel"><div class="panel-heading"><h2>当前持仓</h2><p>占比按绝对市值 ÷ 账户权益</p></div><div id="positions-table"></div></article>
+      </section>
+
+      <section data-view="market" hidden>
+        <div class="grid-two market-grid">
+          <article class="panel"><div class="panel-heading"><h2>自选</h2></div><form id="add-watch" class="inline-form"><label>标的<select name="symbol" data-symbols></select></label><button class="secondary">加入自选</button></form><div id="watchlist"></div></article>
+          <article class="panel"><div class="panel-heading"><div><h2 id="market-symbol">市场行情</h2><p>美股 IEX 行情</p></div></div><div id="quote-summary" class="quote-summary"></div><div id="ohlc"></div><h3>最近 30 个交易日收盘价</h3><div id="price-chart" class="chart"></div></article>
+        </div>
+      </section>
+
+      <section data-view="ticket" hidden>
+        <div class="grid-two">
+          <article class="panel"><div class="panel-heading"><div><h2>限价订单</h2><p>DAY · 当日有效</p></div></div>
+            <form id="order-form" class="ticket-form">
+              <label>代码<select name="symbol" data-symbols required></select></label>
+              <label>方向<select name="side"><option value="buy">买入</option><option value="sell">卖出</option></select></label>
+              <label>数量（股）<input name="qty" inputmode="decimal" type="number" min="0.000000001" step="any" placeholder="1" required></label>
+              <label>限价（USD）<input name="limit_price" inputmode="decimal" type="number" min="0.0001" step="any" placeholder="输入价格" required></label>
+              <button class="primary" type="submit">预览订单</button>
+            </form>
+          </article>
+          <article class="panel"><div class="panel-heading"><div><h2>预览与风控</h2><p id="risk-limits"></p></div></div><div id="preview-content" class="empty">填写订单后，先预览再确认。</div><button id="confirm-order" class="primary" hidden>确认提交</button></article>
+        </div>
+      </section>
+
+      <section data-view="open" hidden>
+        <article class="panel"><div class="panel-heading"><h2>未完成的订单</h2><button class="quiet" data-refresh>刷新</button></div><p id="last-order" hidden></p><div id="open-orders"></div></article>
+      </section>
+
+      <section data-view="history" hidden>
+        <article class="panel"><div class="panel-heading"><h2>历史订单</h2></div>
+          <form id="history-filter" class="inline-form filters">
+            <label>代码<select name="symbol" data-symbols data-all></select></label>
+            <label>方向<select name="side"><option value="">全部</option><option value="buy">买入</option><option value="sell">卖出</option></select></label>
+            <label>状态<select name="state"><option value="">全部</option><option value="filled">全额成交</option><option value="canceled">已撤单</option><option value="expired">已过期</option><option value="rejected">已拒绝</option></select></label>
+            <label>起始（北京）<input name="from" type="date"></label><label>结束（北京）<input name="to" type="date"></label><button class="secondary">筛选</button>
+          </form><div id="closed-orders"></div><button id="next-history" class="quiet page-next" hidden>下一页</button>
+        </article>
+      </section>
+
+      <section data-view="fills" hidden>
+        <article class="panel"><div class="panel-heading"><h2>成交明细</h2></div>
+          <form id="fills-filter" class="inline-form filters"><label>代码<select name="symbol" data-symbols data-all></select></label><label>起始（北京）<input name="from" type="date"></label><label>结束（北京）<input name="to" type="date"></label><button class="secondary">筛选</button></form>
+          <div id="fills-table"></div><button id="next-fills" class="quiet page-next" hidden>下一页</button>
+        </article>
+        <article class="panel"><div class="panel-heading"><h2>账户流水</h2></div><form id="cash-filter" class="inline-form filters"><label>起始（北京）<input name="from" type="date"></label><label>结束（北京）<input name="to" type="date"></label><button class="secondary">筛选</button></form><div id="cash-table"></div></article>
+      </section>
+
+      <section data-view="audit" hidden>
+        <article class="panel"><div class="panel-heading"><div><h2>操作审计</h2><p>预览、确认提交和撤单各自记录</p></div></div><div id="audit-table"></div><button id="next-audit" class="quiet page-next" hidden>下一页</button></article>
+      </section>
+
+      <footer><span>美股常规时段 09:30–16:00 ET。北京时间随美国夏令时变化。</span><span>页面每 15 秒刷新 · UTC / 北京时间</span></footer>
+    </main>
+  </div>
+
+  <dialog id="action-dialog"><form method="dialog"><h2 id="dialog-title"></h2><div id="dialog-content"></div><p id="dialog-error" class="error" role="alert"></p><div class="dialog-actions"><button class="secondary" value="close">关闭</button><button type="button" class="primary" id="dialog-confirm">确认</button></div></form></dialog>
+  <p id="snackbar" role="status" hidden></p>
+</body>
+</html>
