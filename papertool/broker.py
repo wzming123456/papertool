@@ -88,9 +88,14 @@ class Broker:
 
     def quote(self, symbol):
         data = self.request(f"/v2/stocks/{symbol}/snapshot", params={"feed": "iex"}, market=True)
-        if not data.get("latestQuote"):
+        if not isinstance(data, dict):
+            raise BrokerError(None, "Alpaca 行情响应格式无效。")
+        latest = data.get("latestQuote")
+        if latest is not None and not isinstance(latest, dict):
+            raise BrokerError(None, "Alpaca 行情响应格式无效。")
+        if not latest:
             raise BrokerError(None, "IEX 当前没有返回该标的的最新报价。")
-        return {"symbol": symbol, "quote": data["latestQuote"], "daily": data.get("dailyBar"), "feed": "iex"}
+        return {"symbol": symbol, "quote": latest, "daily": data.get("dailyBar"), "feed": "iex"}
 
     def bars(self, symbol):
         now = datetime.now(timezone.utc)
