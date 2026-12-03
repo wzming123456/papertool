@@ -181,6 +181,24 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(len(self.store.audit()), 7)
         self.assertEqual(self.preview({**FORM, "limit_price":"1000"}).status_code, 200)
 
+    def test_buy_minimum_is_checked_during_preview(self):
+        self.set_actor()
+        refused = self.preview({**FORM, "qty": "0.0005", "limit_price": "0.01"})
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn("至少 1 美元", refused.json["error"])
+        record = self.store.audit()[0]
+        self.assertEqual((record["action"], record["result"], record["submitted"]), ("order_preview", "failed", 0))
+        self.assertEqual(self.broker.submitted, [])
+
+    def test_buy_at_minimum_and_small_sell_remain_valid(self):
+        self.set_actor()
+        minimum_buy = self.preview({**FORM, "qty": "0.01", "limit_price": "100"})
+        self.assertEqual(minimum_buy.status_code, 200)
+        self.assertEqual(Decimal(minimum_buy.json["notional"]), Decimal("1"))
+        small_sell = self.preview({**FORM, "side": "sell", "qty": "0.0005", "limit_price": "0.17"})
+        self.assertEqual(small_sell.status_code, 200)
+        self.assertEqual(self.broker.submitted, [])
+
     def test_preview_only_and_confirm_once(self):
         self.set_actor()
         p = self.preview()

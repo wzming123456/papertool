@@ -6,7 +6,7 @@ from flask import Flask, jsonify, request, session
 
 from .auth import Auth, csrf_token
 from .broker import Broker, BrokerError
-from .risk import Orders, Validation
+from .risk import MIN_BUY_NOTIONAL, Orders, Validation
 from .store import Conflict, Store
 from .strategies import Background
 
@@ -108,7 +108,8 @@ def create_app(settings, *, broker=None, start_workers=False):
         return jsonify(user=session.get("actor"), csrf=csrf_token(),
                        pending=pending is not None, enroll=bool(pending and pending["last_totp_step"] == -1),
                        symbols=settings.symbols, version=settings.version, strategies=settings.strategies,
-                       max_qty=str(settings.max_qty), max_notional=str(settings.max_notional))
+                       max_qty=str(settings.max_qty), max_notional=str(settings.max_notional),
+                       min_buy_notional=str(MIN_BUY_NOTIONAL))
 
     @app.post("/login")
     def login():

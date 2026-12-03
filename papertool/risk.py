@@ -8,6 +8,7 @@ from .store import Conflict
 
 
 TERMINAL = {"filled", "canceled", "expired", "replaced", "rejected", "calculated"}
+MIN_BUY_NOTIONAL = Decimal("1")
 LOG = logging.getLogger(__name__)
 
 
@@ -37,7 +38,10 @@ def clean_order(payload, settings):
         raise Validation("限价至少 1 美元时最多两位小数，低于 1 美元时最多四位。")
     if qty > settings.max_qty:
         raise Validation(f"数量超过单笔上限 {settings.max_qty} 股。")
-    if qty * price > settings.max_notional:
+    notional = qty * price
+    if side == "buy" and notional < MIN_BUY_NOTIONAL:
+        raise Validation(f"买入名义金额至少 {MIN_BUY_NOTIONAL} 美元。")
+    if notional > settings.max_notional:
         raise Validation(f"名义金额超过单笔上限 {settings.max_notional} 美元。")
     return {"symbol": symbol, "side": side, "qty": format(qty.normalize(), "f"),
             "limit_price": format(price.normalize(), "f")}
