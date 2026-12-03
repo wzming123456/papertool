@@ -162,6 +162,16 @@ class DeskTests(unittest.TestCase):
         p = self.client.post("/api/orders/preview", json=FORM, headers={"X-CSRF-Token":"test-token", "Origin":"https://wrong.invalid"})
         self.assertEqual(p.status_code, 403)
 
+    def test_concurrent_password_hashes_are_bounded(self):
+        auth = self.app.extensions["auth"]
+        csrf = self.client.get("/api/session").json["csrf"]
+        auth.password_slot.acquire()
+        try:
+            response = self.post("/login", {"username": "student", "password": "offline-test-password"}, csrf)
+            self.assertEqual(response.status_code, 429)
+        finally:
+            auth.password_slot.release()
+
     def test_oversized_market_crypto_or_numeric_garbage_never_reach_broker(self):
         self.set_actor()
         for change in ({"qty":"1.01"}, {"limit_price":"1000.01"}, {"symbol":"BTC/USD"},
