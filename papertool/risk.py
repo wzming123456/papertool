@@ -1,4 +1,6 @@
+import logging
 import re
+import sqlite3
 from decimal import Decimal
 
 from .broker import BrokerError
@@ -6,6 +8,7 @@ from .store import Conflict
 
 
 TERMINAL = {"filled", "canceled", "expired", "replaced", "rejected", "calculated"}
+LOG = logging.getLogger(__name__)
 
 
 class Validation(Exception):
@@ -92,6 +95,14 @@ class Orders:
     def failure(self, actor, action, exc, **data):
         self.store.log(actor, action, "failed", status=getattr(exc, "status", None), error=str(exc), **data)
 
+    def snapshot_after_order_action(self, reason):
+        try:
+            capture_snapshot(self.store, self.broker, reason)
+        except sqlite3.Error:
+            LOG.error("Cannot save the account snapshot after %s.", reason)
+            return {"snapshot_warning": "订单操作已受理，账户快照暂时无法保存。"}
+        return {}
+
     def submit(self, actor, payload):
         order = None
         client_id = None
@@ -116,8 +127,7 @@ class Orders:
             raise
         self.store.log(actor, "order_submit", "accepted", order=order, submitted=True,
                        order_id=result.get("id"), client_id=client_id, status=200)
-        capture_snapshot(self.store, self.broker, "after_order")
-        return result
+        return {**result, **self.snapshot_after_order_action("after_order")}
 
     def cancelable(self, order_id):
         order = self.broker.order(order_id)
@@ -154,5 +164,5 @@ class Orders:
             raise
         self.store.log(actor, "cancel_submit", "requested", order=order, order_id=order_id,
                        submitted=True, status=204)
-        capture_snapshot(self.store, self.broker, "after_cancel")
-        return {"order_id": order_id, "status": "cancel_requested"}
+        return {"order_id": order_id, "status": "cancel_requested",
+                **self.snapshot_after_order_action("after_cancel")}

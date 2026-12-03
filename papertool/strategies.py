@@ -97,9 +97,14 @@ class Background:
             try:
                 for _ in range(10):
                     fills = self.broker.fills(after=since, cursor=cursor, direction="asc")
+                    if not isinstance(fills, list):
+                        raise ValueError
                     if not fills:
                         break
                     for fill in fills:
+                        if (not isinstance(fill, dict) or not isinstance(fill.get("id"), str)
+                                or not fill["id"].strip()):
+                            raise ValueError
                         inverse_signal(self.store, fill)
                     updated = fills[-1]["id"]
                     if updated == cursor:
