@@ -58,8 +58,8 @@ function reportError(message) {
 }
 
 let snackTimer;
-function notice(message) {
-  $('snackbar').textContent = message;
+function notice(message, warning) {
+  $('snackbar').textContent = warning ? `${message} · ${warning}` : message;
   $('snackbar').hidden = false;
   clearTimeout(snackTimer);
   snackTimer = setTimeout(() => { $('snackbar').hidden = true; }, 5200);
@@ -398,7 +398,7 @@ $('confirm-order').addEventListener('click', async () => {
     const result = await api('/api/orders', 'POST', {preview_id: id, confirm: true});
     state.lastOrder = result.id;
     navigate('open');
-    notice(`Alpaca 已接收订单 ${result.id}`);
+    notice(`Alpaca 已接收订单 ${result.id}`, result.snapshot_warning);
   } catch (error) { reportError(errorText(error)); }
 });
 
@@ -426,8 +426,8 @@ async function previewCancel(orderId) {
     const preview = await api(`/api/orders/${orderId}/cancel/preview`, 'POST', {});
     showDialog('撤单预览', [`订单 ${orderId}`, `${preview.order.symbol} · ${direction(preview.order.side)} · ${preview.order.qty} 股`,
       preview.risk], '确认撤单', async () => {
-      await api(`/api/orders/${orderId}/cancel`, 'POST', {preview_id: preview.preview_id, confirm: true});
-      notice('已向 Alpaca 请求撤单，列表将继续刷新状态。');
+      const result = await api(`/api/orders/${orderId}/cancel`, 'POST', {preview_id: preview.preview_id, confirm: true});
+      notice('已向 Alpaca 请求撤单，列表将继续刷新状态。', result.snapshot_warning);
       await refresh('open');
     });
   } catch (error) { reportError(errorText(error)); }
