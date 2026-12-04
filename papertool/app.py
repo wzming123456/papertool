@@ -3,6 +3,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from uuid import UUID
 
 from flask import Flask, jsonify, request, session
+from flask.sessions import SecureCookieSessionInterface
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .auth import Auth, csrf_token
 from .broker import Broker, BrokerError
@@ -13,6 +15,12 @@ from .strategies import Background
 
 BEIJING = timezone(timedelta(hours=8))
 PUBLIC = {"/", "/login", "/login/totp", "/logout", "/api/session", "/api/auth/qr", "/api/health"}
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
+
+
+class DeskSessionInterface(SecureCookieSessionInterface):
+    def get_cookie_secure(self, app):
+        return request.is_secure or super().get_cookie_secure(app)
 
 
 def date_bounds():
@@ -57,7 +65,12 @@ def create_app(settings, *, broker=None, start_workers=False):
     app.config.update(SECRET_KEY=settings.app_secret, SESSION_COOKIE_NAME="paperdesk_session",
                       SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict",
                       PERMANENT_SESSION_LIFETIME=timedelta(hours=8), SESSION_REFRESH_EACH_REQUEST=False,
-                      TRUSTED_HOSTS=["127.0.0.1", "localhost"], MAX_CONTENT_LENGTH=8192)
+                      TRUSTED_HOSTS=[*LOCAL_HOSTS, *([settings.public_ip] if settings.public_ip else [])],
+                      MAX_CONTENT_LENGTH=8192)
+    if settings.public_ip:
+        # The loopback-only listener receives one hop from the configured HTTPS proxy.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
+        app.session_interface = DeskSessionInterface()
     store = Store(settings.database, settings.symbols)
     broker = broker if broker is not None else Broker(settings)
     auth = Auth(store, settings.app_secret)
@@ -67,6 +80,11 @@ def create_app(settings, *, broker=None, start_workers=False):
 
     @app.before_request
     def check_access():
+        public_request = request.host.partition(":")[0] == settings.public_ip
+        if public_request and not request.is_secure:
+            return jsonify(error="公网访问必须使用 HTTPS。"), 400
+        if public_request and request.path == "/api/health" and "actor" not in session:
+            return jsonify(error="请先完成登录和动态码验证。"), 401
         if request.path.startswith("/api/") and request.path not in PUBLIC and "actor" not in session:
             return jsonify(error="请先完成登录和动态码验证。"), 401
         if request.method in {"POST", "DELETE", "PATCH", "PUT"}:
@@ -113,7 +131,7 @@ def create_app(settings, *, broker=None, start_workers=False):
 
     @app.post("/login")
     def login():
-        return auth.start(body())
+        return auth.start(body(), request.remote_addr or "local")
 
     @app.post("/login/totp")
     def verify_totp():
@@ -121,7 +139,7 @@ def create_app(settings, *, broker=None, start_workers=False):
 
     @app.get("/api/auth/qr")
     def enrollment():
-        return auth.qr()
+        return auth.enrollment(manual=request.args.get("format") == "secret")
 
     @app.post("/logout")
     def logout():

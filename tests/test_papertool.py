@@ -8,6 +8,8 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from io import BytesIO
 
+import pyotp
+
 from papertool.app import create_app
 from papertool.broker import Broker, BrokerError
 from papertool.config import Settings
@@ -80,7 +82,8 @@ class SettingsTests(unittest.TestCase):
         for env in ({"ALPACA_BASE_URL": "https://api.alpaca.markets"},
                     {"ALPACA_BASE_URL": "https://paper-api.alpaca.markets.example.com"},
                     {"ALPACA_DATA_URL": "https://example.com"}, {"BIND": "0.0.0.0"},
-                    {"MAX_QTY": "1.1"}, {"MAX_NOTIONAL": "1001"}, {"SYMBOLS": "AAPL,BTC/USD"}):
+                    {"MAX_QTY": "1.1"}, {"MAX_NOTIONAL": "1001"}, {"SYMBOLS": "AAPL,BTC/USD"},
+                    {"PAPERTOOL_PUBLIC_IP": "127.0.0.1"}, {"PAPERTOOL_PUBLIC_IP": "https://8.8.8.8"}):
             with self.subTest(env=env), self.assertRaises(ValueError):
                 Settings.from_env({**ENV, **env})
 
@@ -154,6 +157,57 @@ class DeskTests(unittest.TestCase):
                             headers={"X-CSRF-Token": other_csrf})
         replay = other.post("/login/totp", json={"code": code}, headers={"X-CSRF-Token": second.json["csrf"]})
         self.assertEqual(replay.status_code, 401)
+
+    def test_https_teacher_enrollment_and_order_management(self):
+        public_ip = "8.8.8.8"
+        url = f"http://{public_ip}"
+        headers = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "192.0.2.12"}
+        settings = Settings.from_env({**ENV, "PAPERTOOL_PUBLIC_IP": public_ip,
+                                      "PAPERTOOL_DATA_DIR": str(self.settings.database.parent)})
+        app = create_app(settings, broker=self.broker)
+        app.testing = True
+        app.extensions["auth"].create_user("teacher", "teacher-test-password")
+        client = app.test_client()
+        manual_key = "/api/auth/qr?format=secret"
+        credentials = {"username": "teacher", "password": "teacher-test-password"}
+
+        def get(path):
+            return client.get(path, base_url=url, headers=headers)
+
+        def post(path, payload, token, origin=f"https://{public_ip}"):
+            return client.post(path, base_url=url, json=payload,
+                               headers={**headers, "X-CSRF-Token": token, "Origin": origin})
+
+        self.assertEqual(client.get("/", base_url=url).status_code, 400)
+        self.assertEqual(client.get("/api/health").status_code, 200)
+        local_cookie = client.get("/api/session").headers["Set-Cookie"]
+        self.assertNotIn("; Secure", local_cookie)
+        self.assertEqual(get("/api/health").status_code, 401)
+        self.assertEqual(get(manual_key).status_code, 403)
+        initial = get("/api/session")
+        self.assertIn("; Secure", initial.headers["Set-Cookie"])
+        token = initial.json["csrf"]
+        self.assertEqual(post("/login", credentials, token, "https://other.invalid").status_code, 403)
+        pending = post("/login", credentials, token)
+        self.assertTrue(pending.json["enroll"])
+        self.assertEqual(get("/api/account").status_code, 401)
+        manual = get(manual_key)
+        self.assertEqual(manual.json["period"], 30)
+        self.assertEqual(manual.headers["Cache-Control"], "no-store")
+        verified = post("/login/totp", {"code": pyotp.TOTP(manual.json["secret"]).now()}, pending.json["csrf"])
+        self.assertEqual(verified.json["user"], "teacher")
+        self.assertEqual(get(manual_key).status_code, 403)
+        token = verified.json["csrf"]
+        preview = post("/api/orders/preview", FORM, token).json["preview_id"]
+        self.assertEqual(self.broker.submitted, [])
+        submit = post("/api/orders", {"preview_id": preview, "confirm": True}, token)
+        self.assertEqual(submit.status_code, 201)
+        cancel_path = f"/api/orders/{ORDER_ID}/cancel"
+        cancel_preview = post(cancel_path + "/preview", {}, token).json["preview_id"]
+        self.assertEqual(self.broker.canceled, [])
+        self.assertEqual(post(cancel_path, {"preview_id": cancel_preview, "confirm": True}, token).status_code, 200)
+        self.assertEqual(self.broker.canceled, [ORDER_ID])
+        self.assertEqual(self.store.audit(limit=1)[0]["actor"], "teacher")
 
     def test_missing_csrf_and_foreign_origin_are_rejected(self):
         self.set_actor()
