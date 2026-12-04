@@ -13,6 +13,14 @@ from .risk import Validation
 from .store import Conflict
 
 
+def server_options(settings):
+    options = {"host": "127.0.0.1", "port": settings.port, "threads": 4}
+    if settings.public_ip:
+        options.update(trusted_proxy="127.0.0.1",
+                       trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"})
+    return options
+
+
 def main():
     parser = argparse.ArgumentParser(description="Alpaca Paper Desk")
     parser.add_argument("action", nargs="?", choices=("serve", "create-user", "generate-secret"), default="serve")
@@ -34,7 +42,7 @@ def main():
             print("用户已创建。网页首次验证密码后会显示认证器绑定二维码。")
         else:
             print(f"Alpaca Paper Desk {settings.version} · http://127.0.0.1:{settings.port}", flush=True)
-            serve(app, host="127.0.0.1", port=settings.port, threads=4)
+            serve(app, **server_options(settings))
     except (Validation, Conflict, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
 

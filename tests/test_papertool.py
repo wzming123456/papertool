@@ -4,12 +4,16 @@ import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from threading import Thread
 from unittest.mock import patch
 from urllib.error import HTTPError
 from io import BytesIO
+from http.client import HTTPConnection
 
 import pyotp
+from waitress import create_server
 
+from papertool.__main__ import server_options
 from papertool.app import create_app
 from papertool.broker import Broker, BrokerError
 from papertool.config import Settings
@@ -160,8 +164,7 @@ class DeskTests(unittest.TestCase):
 
     def test_https_teacher_enrollment_and_order_management(self):
         public_ip = "8.8.8.8"
-        url = f"http://{public_ip}"
-        headers = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "192.0.2.12"}
+        url = f"https://{public_ip}"
         settings = Settings.from_env({**ENV, "PAPERTOOL_PUBLIC_IP": public_ip,
                                       "PAPERTOOL_DATA_DIR": str(self.settings.database.parent)})
         app = create_app(settings, broker=self.broker)
@@ -172,13 +175,13 @@ class DeskTests(unittest.TestCase):
         credentials = {"username": "teacher", "password": "teacher-test-password"}
 
         def get(path):
-            return client.get(path, base_url=url, headers=headers)
+            return client.get(path, base_url=url)
 
         def post(path, payload, token, origin=f"https://{public_ip}"):
             return client.post(path, base_url=url, json=payload,
-                               headers={**headers, "X-CSRF-Token": token, "Origin": origin})
+                               headers={"X-CSRF-Token": token, "Origin": origin})
 
-        self.assertEqual(client.get("/", base_url=url).status_code, 400)
+        self.assertEqual(client.get("/", base_url=f"http://{public_ip}").status_code, 400)
         self.assertEqual(client.get("/api/health").status_code, 200)
         local_cookie = client.get("/api/session").headers["Set-Cookie"]
         self.assertNotIn("; Secure", local_cookie)
@@ -208,6 +211,35 @@ class DeskTests(unittest.TestCase):
         self.assertEqual(post(cancel_path, {"preview_id": cancel_preview, "confirm": True}, token).status_code, 200)
         self.assertEqual(self.broker.canceled, [ORDER_ID])
         self.assertEqual(self.store.audit(limit=1)[0]["actor"], "teacher")
+
+    def test_waitress_accepts_https_headers_from_the_loopback_proxy(self):
+        public_ip = "8.8.8.8"
+        settings = Settings.from_env({**ENV, "PAPERTOOL_PUBLIC_IP": public_ip,
+                                      "PAPERTOOL_DATA_DIR": str(self.settings.database.parent)})
+        app = create_app(settings, broker=self.broker)
+        server = create_server(app, **{**server_options(settings), "port": 0})
+        worker = Thread(target=server.run, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(server.task_dispatcher.shutdown)
+        self.addCleanup(server.close)
+
+        def session_info(headers):
+            conn = HTTPConnection("127.0.0.1", int(server.effective_port), timeout=3)
+            try:
+                conn.request("GET", "/api/session", headers=headers)
+                response = conn.getresponse()
+                return response.status, response.getheader("Set-Cookie", "")
+            finally:
+                conn.close()
+
+        self.assertEqual(session_info({"Host": public_ip})[0], 400)
+        status, cookie = session_info({"Host": public_ip, "X-Forwarded-Proto": "https",
+                                       "X-Forwarded-For": "192.0.2.12",
+                                       "X-Forwarded-Host": "untrusted.invalid"})
+        self.assertEqual(status, 200)
+        self.assertIn("; Secure", cookie)
+        self.assertNotIn("; Secure", session_info({})[1])
 
     def test_missing_csrf_and_foreign_origin_are_rejected(self):
         self.set_actor()

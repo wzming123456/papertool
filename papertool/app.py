@@ -4,7 +4,6 @@ from uuid import UUID
 
 from flask import Flask, jsonify, request, session
 from flask.sessions import SecureCookieSessionInterface
-from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .auth import Auth, csrf_token
 from .broker import Broker, BrokerError
@@ -68,8 +67,6 @@ def create_app(settings, *, broker=None, start_workers=False):
                       TRUSTED_HOSTS=[*LOCAL_HOSTS, *([settings.public_ip] if settings.public_ip else [])],
                       MAX_CONTENT_LENGTH=8192)
     if settings.public_ip:
-        # The loopback-only listener receives one hop from the configured HTTPS proxy.
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
         app.session_interface = DeskSessionInterface()
     store = Store(settings.database, settings.symbols)
     broker = broker if broker is not None else Broker(settings)
