@@ -6,7 +6,7 @@ import re
 import secrets
 import threading
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 
 import pyotp
 import qrcode
@@ -23,20 +23,26 @@ class Auth:
         self.store = store
         material = hmac.digest(app_secret.encode(), b"papertool/totp-at-rest/v1", hashlib.sha256)
         self.fernet = Fernet(base64.urlsafe_b64encode(material))
-        self.attempts = defaultdict(deque)
+        self.attempts = OrderedDict()
         self.lock = threading.Lock()
         self.password_slot = threading.BoundedSemaphore(1)
         self.dummy_hash = generate_password_hash(secrets.token_hex(16))
 
-    def throttle(self, action):
+    def throttle(self, action, identity):
         now = time.monotonic()
+        key = (action, identity)
         with self.lock:
-            attempts = self.attempts[action]
+            while self.attempts and now - next(iter(self.attempts.values()))[-1] >= 300:
+                self.attempts.popitem(last=False)
+            if key not in self.attempts and len(self.attempts) >= 4096:
+                return False
+            attempts = self.attempts.setdefault(key, deque())
             while attempts and now - attempts[0] >= 300:
                 attempts.popleft()
             if len(attempts) >= 12:
                 return False
             attempts.append(now)
+            self.attempts.move_to_end(key)
             return True
 
     def create_user(self, username, password):
@@ -48,8 +54,8 @@ class Auth:
     def totp(self, user):
         return pyotp.TOTP(self.fernet.decrypt(user["encrypted_totp"].encode()).decode())
 
-    def start(self, payload):
-        if not self.throttle("password"):
+    def start(self, payload, client_address):
+        if not self.throttle("password", client_address):
             return jsonify(error="尝试次数过多，请稍后再试。"), 429
         username = str(payload.get("username", ""))[:128]
         password = str(payload.get("password", ""))[:256]
@@ -77,7 +83,7 @@ class Auth:
         user = self.pending_user()
         if not user:
             return jsonify(error="验证步骤已过期，请重新登录。"), 401
-        if not self.throttle("totp"):
+        if not self.throttle("totp", user["username"]):
             return jsonify(error="尝试次数过多，请稍后再试。"), 429
         code = str(payload.get("code", ""))
         if not re.fullmatch(r"[0-9]{6}", code):
@@ -93,11 +99,14 @@ class Auth:
         session["actor"] = user["username"]
         return jsonify(ok=True, user=user["username"], csrf=csrf_token())
 
-    def qr(self):
+    def enrollment(self, *, manual=False):
         user = self.pending_user()
         if not user or user["last_totp_step"] != -1:
             return jsonify(error="没有待绑定的认证器。"), 403
-        uri = self.totp(user).provisioning_uri(name=user["username"], issuer_name="Alpaca Paper Desk")
+        totp = self.totp(user)
+        if manual:
+            return jsonify(secret=totp.secret, period=totp.interval)
+        uri = totp.provisioning_uri(name=user["username"], issuer_name="Alpaca Paper Desk")
         image = qrcode.make(uri, image_factory=SvgPathImage, box_size=5)
         buffer = io.BytesIO()
         image.save(buffer)

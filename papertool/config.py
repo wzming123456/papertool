@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Mapping
 
@@ -21,6 +22,7 @@ class Settings:
     database: Path
     version: str
     strategies: bool
+    public_ip: str = ""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -48,6 +50,13 @@ class Settings:
                 raise ValueError
         except (InvalidOperation, ValueError):
             raise ValueError("配置中的数量、名义金额或端口超出允许范围。") from None
+        public_ip = env.get("PAPERTOOL_PUBLIC_IP", "").strip()
+        if public_ip:
+            try:
+                if not IPv4Address(public_ip).is_global:
+                    raise ValueError
+            except ValueError:
+                raise ValueError("PAPERTOOL_PUBLIC_IP 必须是有效的公网 IPv4 地址。") from None
         return cls(key, secret, app_secret, symbols, qty, notional, port,
                    Path(env.get("PAPERTOOL_DATA_DIR", "data")) / "papertool.db",
-                   env.get("APP_VERSION", "dev"), env.get("STRATEGY_SIGNALS", "1") == "1")
+                   env.get("APP_VERSION", "dev"), env.get("STRATEGY_SIGNALS", "1") == "1", public_ip)

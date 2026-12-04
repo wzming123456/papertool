@@ -18,7 +18,12 @@
         <button class="primary" type="submit">继续验证</button>
       </form>
       <form id="totp-form" hidden>
-        <div id="enroll" hidden><p>在认证器中扫描二维码并输入当前动态码。</p><img id="enroll-qr" alt="绑定认证器二维码" width="196" height="196"></div>
+        <div id="enroll" hidden>
+          <p>用认证器扫描二维码，或手动添加基于时间的账号。</p>
+          <img id="enroll-qr" alt="绑定认证器二维码" width="196" height="196">
+          <p><button id="show-enroll-key" class="quiet" type="button">显示手动设置密钥</button></p>
+          <p id="enroll-key" hidden>设置密钥 <code id="enroll-key-value"></code><br>选择基于时间（TOTP），动态码每 30 秒更新。</p>
+        </div>
         <label>动态码<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label>
         <button class="primary" type="submit">验证并登录</button>
         <button class="quiet" type="button" id="back-login">返回登录</button>

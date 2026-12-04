@@ -1,0 +1,14 @@
+{
+	admin off
+	default_sni {$PAPERTOOL_PUBLIC_IP}
+}
+
+https://{$PAPERTOOL_PUBLIC_IP} {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+		}
+	}
+	reverse_proxy 127.0.0.1:8080
+}

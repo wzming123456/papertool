@@ -49,7 +49,7 @@ async function api(path, method = 'GET', payload) {
 }
 
 function errorText(error) {
-  return error instanceof TypeError ? '连接交易台失败，请检查 SSH 隧道和服务状态。' : error.message;
+  return error instanceof TypeError ? '连接交易台失败，请检查网络和服务状态。' : error.message;
 }
 
 function reportError(message) {
@@ -182,15 +182,34 @@ function setLogin(session) {
   state.user = session.user || null;
   $('login-view').hidden = Boolean(state.user);
   $('desk').hidden = !state.user;
+  $('enroll').hidden = Boolean(state.user) || !session.enroll;
+  $('enroll-key').hidden = true;
+  $('enroll-key-value').textContent = '';
+  $('enroll-qr').removeAttribute('src');
   if (state.user) return;
   $('password-form').hidden = Boolean(session.pending);
   $('totp-form').hidden = !session.pending;
-  $('enroll').hidden = !session.enroll;
   $('login-heading').textContent = session.pending ? (session.enroll ? '绑定认证器' : '验证动态码') : '登录交易台';
   if (session.enroll) $('enroll-qr').src = '/api/auth/qr';
-  else $('enroll-qr').removeAttribute('src');
   (session.pending ? $('totp-form').elements.code : $('password-form').elements.username).focus();
 }
+
+$('show-enroll-key').addEventListener('click', async () => {
+  const trigger = $('show-enroll-key');
+  const csrf = state.csrf;
+  trigger.disabled = true;
+  $('login-error').textContent = '';
+  try {
+    const data = await api('/api/auth/qr?format=secret');
+    if (csrf !== state.csrf || $('enroll').hidden) return;
+    $('enroll-key-value').textContent = data.secret;
+    $('enroll-key').hidden = false;
+  } catch (error) {
+    if (csrf === state.csrf && !$('enroll').hidden) $('login-error').textContent = errorText(error);
+  } finally {
+    trigger.disabled = false;
+  }
+});
 
 async function bootstrap() {
   try {

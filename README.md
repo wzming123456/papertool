@@ -1,6 +1,6 @@
 # Alpaca Paper 交易台
 
-单用户纸面交易练习。一个网页提供总览、持仓、行情、下单、当前委托、历史订单、成交与流水、操作记录。BTC/USD 报价由后台持续订阅，页面切换时依然可见。
+纸面交易练习。一个网页提供总览、持仓、行情、下单、当前委托、历史订单、成交与流水、操作记录。BTC/USD 报价由后台持续订阅，页面切换时依然可见。学生和老师可以使用独立的登录账号，订单和持仓对应同一个 Alpaca Paper 账户，操作记录会标明登录用户。
 
 ## 第一条链路
 
@@ -62,7 +62,20 @@ ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 -i "本机的SSH私钥路径" 用户名@
 
 5. 记录服务开机状态、Git 标签和提交、`health`、容器运行状态。在服务器单独保存部署记录，由管理员记录变更编号、时间、验证结果和上一个标签。`docker stats --no-stream`、`free -m`、`df -h /` 可用于比较升级前后资源占用。
 
-未登录的 `health` 返回 Paper 模式、版本、密钥后四位和上游连接结论。已登录时可随健康结果查看权益；采集失败时权益为 `NOT COLLECTED`。公开端口保持关闭。
+本机的 `health` 可在未登录时检查 Paper 模式、版本和上游连接。公网的 `health` 需要登录。
+
+### 老师公网演示
+
+在需要老师从外网登录时，于 `/etc/papertool-deploy.env` 设置 `PAPERTOOL_PUBLIC_IP`，配置公网入站 TCP 80 和 443，然后重建并重启交易台。80 用于证书校验和跳转，443 用于 HTTPS。应用端口 8080 仍只监听宿主机回环地址。Caddy 使用 Let's Encrypt 的短期 IP 证书，证书和续期状态保存在独立 Docker 卷。
+
+```bash
+sudo docker compose --env-file /etc/papertool-deploy.env -f deploy/compose.https.yaml up -d
+sudo docker compose --env-file /etc/papertool-deploy.env run --rm --no-deps desk python -m papertool create-user
+```
+
+为老师创建独立的 Web 用户。从公网 HTTPS 入口输入用户名和密码后，可以扫描二维码，也可以点「显示手动设置密钥」在手机认证器里添加基于时间的账号。认证器每 30 秒更新一次六位动态码，首次验证通过后，密钥和二维码的接口停止返回该账号的设置数据。确认下单和撤单仍要先预览，再手动确认。
+
+回滚到只支持 SSH 隧道的旧版前，先用相同的 Compose 参数执行 `stop` 停止 HTTPS 代理。保留证书卷和 SQLite 数据目录，恢复新版时可再次启动 HTTPS 代理。
 
 ## 更新与回滚
 
